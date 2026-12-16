@@ -29,7 +29,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sut: [qwen2.5:1.5b, llama3.2:1b]
+        # Artifact names and file paths may not contain ":", hence the slugs.
+        include:
+          - { sut: "qwen2.5:1.5b", slug: qwen2.5-1.5b }
+          - { sut: "llama3.2:1b", slug: llama3.2-1b }
     services:
       ollama:
         image: ollama/ollama:0.40.22
@@ -48,20 +51,20 @@ jobs:
           LIMIT=${{ github.event.inputs.cases || '0' }}
           ARGS=""; [ "$LIMIT" != "0" ] && ARGS="--limit $LIMIT"
           uv run docvault-evals run --target "ollama:${{ matrix.sut }}" --judge "ollama:$JUDGE_A" \
-            --claims --concurrency 1 $ARGS --name "${{ matrix.sut }}" --out "out/sut-${{ matrix.sut }}-judge-a"
+            --claims --concurrency 1 $ARGS --name "${{ matrix.sut }}" --out "out/sut-${{ matrix.slug }}-judge-a"
       - name: Same answers, graded by judge B
         run: |
-          uv run docvault-evals rejudge --run "out/sut-${{ matrix.sut }}-judge-a" \
-            --judge "ollama:$JUDGE_B" --concurrency 1 --out "out/sut-${{ matrix.sut }}-judge-b"
+          uv run docvault-evals rejudge --run "out/sut-${{ matrix.slug }}-judge-a" \
+            --judge "ollama:$JUDGE_B" --concurrency 1 --out "out/sut-${{ matrix.slug }}-judge-b"
       - name: Ragas and DeepEval on a sample (judge A)
         continue-on-error: true
         run: |
-          uv run docvault-evals ragas --run "out/sut-${{ matrix.sut }}-judge-a" --judge "ollama:$JUDGE_A" --limit 12 --concurrency 1
-          uv run docvault-evals deepeval --run "out/sut-${{ matrix.sut }}-judge-a" --judge "ollama:$JUDGE_A" --limit 12 --concurrency 1
+          uv run docvault-evals ragas --run "out/sut-${{ matrix.slug }}-judge-a" --judge "ollama:$JUDGE_A" --limit 12 --concurrency 1
+          uv run docvault-evals deepeval --run "out/sut-${{ matrix.slug }}-judge-a" --judge "ollama:$JUDGE_A" --limit 12 --concurrency 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: systems-${{ matrix.sut }}
+          name: systems-${{ matrix.slug }}
           path: out/
 
   judges:
@@ -70,7 +73,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        judge: [qwen2.5:3b, llama3.2:3b]
+        include:
+          - { judge: "qwen2.5:3b", slug: qwen2.5-3b }
+          - { judge: "llama3.2:3b", slug: llama3.2-3b }
     services:
       ollama:
         image: ollama/ollama:0.40.22
@@ -87,15 +92,15 @@ jobs:
           mkdir -p out
           uv run docvault-evals calibrate --judge "ollama:${{ matrix.judge }}" \
             --limit ${{ github.event.inputs.calibration_items || '140' }} --concurrency 1 \
-            --out "out/calibration-${{ matrix.judge }}.json"
+            --out "out/calibration-${{ matrix.slug }}.json"
       - name: Position and verbosity bias probes
         run: |
           uv run docvault-evals bias --judge "ollama:${{ matrix.judge }}" --limit 20 \
-            --concurrency 1 --out "out/bias-${{ matrix.judge }}.json"
+            --concurrency 1 --out "out/bias-${{ matrix.slug }}.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: judge-${{ matrix.judge }}
+          name: judge-${{ matrix.slug }}
           path: out/
 
   report:
