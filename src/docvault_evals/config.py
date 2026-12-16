@@ -32,3 +32,5 @@ class Settings(BaseSettings):
     otel_service_name: str = "docvault-evals"
     phoenix_url: str = "http://localhost:6006"
     phoenix_project: str = "docvault-evals"
+    # For a Phoenix with auth enabled: sent on OTLP export and annotation calls.
+    phoenix_api_key: SecretStr | None = None

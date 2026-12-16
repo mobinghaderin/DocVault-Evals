@@ -10,6 +10,10 @@ services:
       - "4317:4317"   # OTLP/gRPC
     environment:
       PHOENIX_WORKING_DIR: /data
+      # Phoenix turns auth on when bound to a non-loopback address (as in Docker). This
+      # compose file is a local dev stack; for a shared deployment, remove this line and set
+      # PHOENIX_API_KEY for the exporter and client instead.
+      PHOENIX_ENABLE_AUTH: "false"
     volumes:
       - phoenix-data:/data
 

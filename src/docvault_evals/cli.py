@@ -76,6 +76,9 @@ async def cmd_run(args, settings: Settings) -> int:
         service_name=settings.otel_service_name,
         project=settings.phoenix_project,
         otlp_endpoint=endpoint,
+        headers={"authorization": f"Bearer {settings.phoenix_api_key.get_secret_value()}"}
+        if settings.phoenix_api_key
+        else None,
     )
     corpus = await load_corpus(settings.corpus_dir)
     golden = load_golden(args.golden or settings.golden_path)
@@ -414,8 +417,11 @@ async def cmd_phoenix(args, settings: Settings) -> int:
     from docvault_evals.runner import Run
 
     run = Run.load(args.run)
-    n = annotate_run(run, base_url=settings.phoenix_url)
-    spans = fetch_spans(base_url=settings.phoenix_url, project=settings.phoenix_project)
+    key = settings.phoenix_api_key.get_secret_value() if settings.phoenix_api_key else None
+    n = annotate_run(run, base_url=settings.phoenix_url, api_key=key)
+    spans = fetch_spans(
+        base_url=settings.phoenix_url, project=settings.phoenix_project, api_key=key
+    )
     kinds: dict[str, int] = {}
     for s in spans:
         kind = s.get("span_kind") or s.get("attributes", {}).get("openinference.span.kind", "?")

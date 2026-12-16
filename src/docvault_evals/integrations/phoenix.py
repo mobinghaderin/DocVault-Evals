@@ -30,10 +30,12 @@ ANNOTATED = (
 )
 
 
-def annotate_run(run: Run, *, base_url: str = "http://localhost:6006") -> int:
+def annotate_run(
+    run: Run, *, base_url: str = "http://localhost:6006", api_key: str | None = None
+) -> int:
     from phoenix.client import Client
 
-    client = Client(base_url=base_url)
+    client = Client(base_url=base_url, api_key=api_key)
     count = 0
     for r in run.records:
         if not r.span_id:
@@ -56,9 +58,18 @@ def annotate_run(run: Run, *, base_url: str = "http://localhost:6006") -> int:
 
 
 def fetch_spans(
-    *, base_url: str = "http://localhost:6006", project: str = "docvault-evals", limit: int = 1000
+    *,
+    base_url: str = "http://localhost:6006",
+    project: str = "docvault-evals",
+    limit: int = 1000,
+    api_key: str | None = None,
 ) -> list[dict[str, Any]]:
     """Spans as Phoenix stores them, via its REST API (used by the e2e check)."""
-    resp = httpx.get(f"{base_url}/v1/projects/{project}/spans", params={"limit": limit}, timeout=30)
+    resp = httpx.get(
+        f"{base_url}/v1/projects/{project}/spans",
+        params={"limit": limit},
+        headers={"authorization": f"Bearer {api_key}"} if api_key else None,
+        timeout=30,
+    )
     resp.raise_for_status()
     return resp.json().get("data", [])

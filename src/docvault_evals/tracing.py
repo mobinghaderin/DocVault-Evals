@@ -41,6 +41,7 @@ def setup_tracing(
     project: str = "docvault-evals",
     otlp_endpoint: str | None = None,
     exporter: SpanExporter | None = None,
+    headers: dict[str, str] | None = None,
 ) -> TracerProvider:
     """Install a tracer provider. With neither an endpoint nor an exporter, spans are
     created (so span ids exist for annotation) but not exported anywhere."""
@@ -52,7 +53,9 @@ def setup_tracing(
     if otlp_endpoint:
         from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
-        provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=otlp_endpoint)))
+        provider.add_span_processor(
+            BatchSpanProcessor(OTLPSpanExporter(endpoint=otlp_endpoint, headers=headers))
+        )
     if exporter is not None:
         provider.add_span_processor(SimpleSpanProcessor(exporter))
     _provider = provider
