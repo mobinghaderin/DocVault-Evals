@@ -1,0 +1,65 @@
+[project]
+name = "docvault-evals"
+version = "0.1.0"
+description = "Evaluation and observability for the DocVault RAG stack: golden datasets, deterministic and LLM-as-judge scoring with bias checks and calibration, human annotation, significance tests, OpenTelemetry tracing, Phoenix, Ragas, DeepEval, Promptfoo and evals that gate CI."
+readme = "README.md"
+authors = [{ name = "mobinghaderin" }]
+requires-python = ">=3.12"
+dependencies = [
+    "docvault-rag",
+    "fastapi>=0.168.1",
+    "httpx>=0.29.0",
+    "llm-gateway",
+    "numpy>=2.5.0",
+    "openinference-semantic-conventions>=0.1.48",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.1",
+    "opentelemetry-sdk>=1.46.1",
+    "pydantic-settings>=2.16.4",
+    "uvicorn[standard]>=0.57.0",
+]
+
+[project.optional-dependencies]
+ragas = ["ragas>=0.4.4"]
+deepeval = ["deepeval>=4.3.7"]
+phoenix = ["arize-phoenix-client>=5.0.0"]
+mlflow = ["mlflow-skinny>=3.18.1"]
+
+[project.scripts]
+docvault-evals = "docvault_evals.cli:main"
+
+[tool.uv.sources]
+# Project 3: provider-agnostic LLM gateway. Project 4: the RAG pipeline under test.
+llm-gateway = { git = "https://github.com/mobinghaderin/LLM-Gateway", rev = "9cc821a2220fe143afcea8c613c551318c637622" }
+docvault-rag = { git = "https://github.com/mobinghaderin/DocVault-RAG", rev = "a15491c6d83f74c256d34e263f188824ea0f6089" }
+
+[build-system]
+requires = ["uv_build>=0.11.32,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.7",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning:ragas.*", "ignore::DeprecationWarning:langchain_community.*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "SIM", "RUF", "S"]
+ignore = ["S101", "S311"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E501", "S105", "S106"]
+# One-shot CLI commands and corpus loading read small local files; blocking I/O is fine.
+"src/docvault_evals/cli.py" = ["ASYNC230", "ASYNC240"]
+"src/docvault_evals/corpus.py" = ["ASYNC240"]
+"src/docvault_evals/annotation/app.py" = ["E501"]

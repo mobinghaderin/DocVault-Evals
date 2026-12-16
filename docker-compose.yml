@@ -1,0 +1,25 @@
+# Local observability and model stack for DocVault Evals.
+#   docker compose up -d phoenix          traces + annotations UI on http://localhost:6006
+#   docker compose up -d ollama           local models on http://localhost:11434
+#   docker compose exec ollama ollama pull qwen2.5:3b
+services:
+  phoenix:
+    image: arizephoenix/phoenix:version-23.0.0
+    ports:
+      - "6006:6006"   # UI + OTLP/HTTP (/v1/traces) + REST API
+      - "4317:4317"   # OTLP/gRPC
+    environment:
+      PHOENIX_WORKING_DIR: /data
+    volumes:
+      - phoenix-data:/data
+
+  ollama:
+    image: ollama/ollama:0.40.22
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-models:/root/.ollama
+
+volumes:
+  phoenix-data:
+  ollama-models:

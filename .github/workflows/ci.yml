@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --all-extras
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --all-extras
+      # Judges, Ragas and DeepEval run against scripted models; retrieval, citation
+      # checks, statistics, tracing and the annotation app are real.
+      - run: uv run pytest -v
+
+  eval-gate:
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - name: Lint the golden set
+        run: uv run docvault-evals lint
+      - name: Run the golden set (model-free baseline target)
+        run: uv run docvault-evals run --target extractive --out .runs/ci
+      - name: Gate (thresholds + McNemar regression test vs baselines/extractive)
+        run: uv run docvault-evals gate --run .runs/ci --baseline baselines/extractive --report .runs/ci/gate.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-gate-run
+          path: .runs/ci
+
+  promptfoo:
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: uv sync --locked
+      - name: Golden set through Promptfoo
+        env:
+          PROMPTFOO_PYTHON: ${{ github.workspace }}/.venv/bin/python
+          PROMPTFOO_DISABLE_TELEMETRY: "1"
+          PROMPTFOO_DISABLE_UPDATE: "1"
+        # The extractive baseline fails some cases by design; the gate above owns pass/fail.
+        # Here Promptfoo must run every case and agree with the harness's pass count.
+        run: |
+          npx -y promptfoo@0.128.0 eval -c promptfoo/promptfooconfig.yaml --no-cache --no-table -o promptfoo-results.json || true
+          uv run docvault-evals run --target extractive --out .runs/pf-check > /dev/null
+          python3 - <<'PY'
+          import json
+          pf = json.load(open("promptfoo-results.json"))["results"]["stats"]
+          harness = json.load(open(".runs/pf-check/summary.json"))
+          passes = round(harness["metrics"]["correct"] * harness["cases"])
+          print(f"promptfoo: {pf['successes']} pass / {pf['failures']} fail, errors {pf.get('errors', 0)}; harness: {passes} pass")
+          assert pf.get("errors", 0) == 0, "promptfoo provider errors"
+          assert pf["successes"] == passes, "promptfoo and the harness disagree"
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: promptfoo-results
+          path: promptfoo-results.json
+
+  phoenix-e2e:
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --extra phoenix
+      - name: Start Phoenix
+        run: |
+          docker compose up -d phoenix
+          timeout 120 bash -c 'until curl -sf http://localhost:6006/healthz; do sleep 2; done'
+      - name: Traced eval run exported over OTLP
+        run: uv run docvault-evals run --target extractive --otlp http://localhost:6006/v1/traces --out .runs/phoenix
+      - name: Scores attached to the traces as Phoenix annotations
+        run: |
+          sleep 3
+          uv run docvault-evals phoenix --run .runs/phoenix | tee phoenix.json
+          python3 -c "import json; r=json.load(open('phoenix.json')); k=r['by_kind']; assert all(k.get(x,0)>=57 for x in ('CHAIN','RETRIEVER','LLM')), r"
+      - if: always()
+        run: docker compose logs phoenix | tail -50

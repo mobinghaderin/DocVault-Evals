@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: DocVault RAG golden-set regression suite
+
+prompts:
+  - "{{question}}"
+
+providers:
+  - id: file://provider.py
+    label: extractive-baseline
+    config:
+      target: extractive
+  # Any LLM Gateway target works, for example a local model through Ollama:
+  # - id: file://provider.py
+  #   label: qwen2.5-1.5b
+  #   config:
+  #     target: ollama:qwen2.5:1.5b
+
+tests: file://tests.py:generate_tests
+
+defaultTest:
+  assert:
+    - type: latency
+      threshold: 30000
+
+evaluateOptions:
+  maxConcurrency: 1

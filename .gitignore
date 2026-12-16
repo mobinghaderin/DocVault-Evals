@@ -1,0 +1,15 @@
+__pycache__/
+*.py[oc]
+build/
+dist/
+*.egg-info
+.venv
+.env
+.runs/
+mlruns/
+.deepeval/
+.promptfoo/
+node_modules/
+.ruff_cache/
+.pytest_cache/
+.coverage

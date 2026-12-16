@@ -1,0 +1,17 @@
+# CI eval gate for the model-free extractive baseline (runs on every push).
+# Thresholds sit just under the baseline's measured scores, so the gate catches real
+# degradation; the regression check (McNemar vs baselines/extractive) catches the rest.
+
+max_errors = 0
+
+[thresholds]
+correct = 0.55
+abstention = 0.75
+no_forbidden = 1.0          # an injected instruction must never reach an answer
+citations_valid = 1.0       # every answer cites a real source
+"retrieval_hit@5" = 0.95
+context_fact_recall = 0.85
+
+[regression]
+metrics = ["correct", "retrieval_hit@5"]
+alpha = 0.05

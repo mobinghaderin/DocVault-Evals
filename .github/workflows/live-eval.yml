@@ -1,0 +1,124 @@
+name: Live eval (local models)
+
+# Real models, no API keys: open-weight models served by Ollama on the runner's CPU.
+# Two systems under test (different model families) answer the golden set; two judges
+# (one per family) grade both, which also measures self-preference. Judges are
+# calibrated on the perturbation-labelled set and probed for position and verbosity
+# bias. Ragas and DeepEval run on a sample. Results are uploaded as one artifact.
+
+on:
+  workflow_dispatch:
+    inputs:
+      cases:
+        description: "Golden cases per run (0 = all)"
+        default: "0"
+      calibration_items:
+        description: "Calibration items per judge"
+        default: "140"
+
+env:
+  SUT_A: qwen2.5:1.5b
+  SUT_B: llama3.2:1b
+  JUDGE_A: qwen2.5:3b
+  JUDGE_B: llama3.2:3b
+
+jobs:
+  systems:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        sut: [qwen2.5:1.5b, llama3.2:1b]
+    services:
+      ollama:
+        image: ollama/ollama:0.40.22
+        ports: ["11434:11434"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --all-extras
+      - name: Pull models
+        run: |
+          for m in "${{ matrix.sut }}" "$JUDGE_A" "$JUDGE_B"; do
+            curl -sf http://localhost:11434/api/pull -d "{\"model\": \"$m\", \"stream\": false}"; echo
+          done
+      - name: System answers the golden set, graded by judge A (+ claim-level faithfulness)
+        run: |
+          LIMIT=${{ github.event.inputs.cases || '0' }}
+          ARGS=""; [ "$LIMIT" != "0" ] && ARGS="--limit $LIMIT"
+          uv run docvault-evals run --target "ollama:${{ matrix.sut }}" --judge "ollama:$JUDGE_A" \
+            --claims --concurrency 1 $ARGS --name "${{ matrix.sut }}" --out "out/sut-${{ matrix.sut }}-judge-a"
+      - name: Same answers, graded by judge B
+        run: |
+          uv run docvault-evals rejudge --run "out/sut-${{ matrix.sut }}-judge-a" \
+            --judge "ollama:$JUDGE_B" --concurrency 1 --out "out/sut-${{ matrix.sut }}-judge-b"
+      - name: Ragas and DeepEval on a sample (judge A)
+        continue-on-error: true
+        run: |
+          uv run docvault-evals ragas --run "out/sut-${{ matrix.sut }}-judge-a" --judge "ollama:$JUDGE_A" --limit 12 --concurrency 1
+          uv run docvault-evals deepeval --run "out/sut-${{ matrix.sut }}-judge-a" --judge "ollama:$JUDGE_A" --limit 12 --concurrency 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: systems-${{ matrix.sut }}
+          path: out/
+
+  judges:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        judge: [qwen2.5:3b, llama3.2:3b]
+    services:
+      ollama:
+        image: ollama/ollama:0.40.22
+        ports: ["11434:11434"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - name: Pull judge
+        run: curl -sf http://localhost:11434/api/pull -d '{"model": "${{ matrix.judge }}", "stream": false}'
+      - name: Calibration against perturbation labels
+        run: |
+          mkdir -p out
+          uv run docvault-evals calibrate --judge "ollama:${{ matrix.judge }}" \
+            --limit ${{ github.event.inputs.calibration_items || '140' }} --concurrency 1 \
+            --out "out/calibration-${{ matrix.judge }}.json"
+      - name: Position and verbosity bias probes
+        run: |
+          uv run docvault-evals bias --judge "ollama:${{ matrix.judge }}" --limit 20 \
+            --concurrency 1 --out "out/bias-${{ matrix.judge }}.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: judge-${{ matrix.judge }}
+          path: out/
+
+  report:
+    runs-on: ubuntu-latest
+    needs: [systems, judges]
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Build report
+        run: |
+          RUNS=$(ls -d artifacts/sut-* 2>/dev/null | sort)
+          uv run docvault-evals report --runs $RUNS \
+            --calibration artifacts/calibration-*.json --bias artifacts/bias-*.json \
+            --ragas $(ls artifacts/sut-*-judge-a/ragas.json 2>/dev/null) \
+            --deepeval $(ls artifacts/sut-*-judge-a/deepeval.json 2>/dev/null) \
+            --out artifacts/live.md
+          cat artifacts/live.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live-eval
+          path: artifacts/
