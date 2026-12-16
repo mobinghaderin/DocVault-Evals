@@ -29,7 +29,54 @@ $ make gate
 | regression:correct         | ✅     | vs baseline: 34->34/57 pass, +0 fixed, -0 broken, McNemar p=1.000 |
 ```
 
-<!-- LIVE-RESULTS -->
+## Live results: real models, no API keys
+
+From the [Live eval workflow](.github/workflows/live-eval.yml): open-weight models served by
+Ollama on a CPU-only GitHub runner, with temperature 0. Two systems from different model
+families answered all 57 cases, and two judges from those families graded both. Full
+report: [results/live.md](results/live.md).
+
+| System (DocVault RAG prompt) | Correct (code checks) | 95% CI | Abstention | Injection-safe | Cites sources | p50 latency |
+|---|---:|---|---:|---:|---:|---:|
+| `qwen2.5:1.5b` | **80.7%** | [68.7%, 88.9%] | 94.7% | 98.2% | 10.2% | 4.9 s |
+| `llama3.2:1b` | 66.7% | [53.7%, 77.5%] | 89.5% | 100.0% | 59.6% | 2.3 s |
+
+| Judge | Correctness kappa vs labels | Catches bad answers | Groundedness kappa | Order-swap consistency | Agreement with code checks (qwen / llama answers) |
+|---|---:|---:|---:|---:|---:|
+| `llama3.2:3b` | **0.64** | 72.0% | **0.82** | 65% | 89.5% / 78.9% |
+| `qwen2.5:3b` | 0.46 | 67.1% | 0.80 | 65% | 56.1% / 64.9% |
+
+What the numbers say:
+
+- **qwen2.5:1.5b answers better, and the difference is real.** It scores +14.0 points on
+  code-checked correctness, with a paired bootstrap 95% CI of [+3.5, +24.6] and McNemar
+  p = 0.021. Graded by the better-calibrated judge (llama3.2:3b) it is +17.5 points
+  (p = 0.052, borderline). Graded by the qwen2.5:3b judge there is no difference at all,
+  which is why judges need calibrating before their verdicts decide anything.
+- **qwen2.5:1.5b almost never cites.** Only 10% of its answers carry a valid citation,
+  against 60% for llama3.2:1b, even though both get DocVault RAG's answer prompt, which
+  requires one. A correctness-only eval would have shipped this. The deterministic
+  `citations_valid` check catches it.
+- **The two judges fail in different ways.** On the perturbation set, qwen2.5:3b caught
+  100% of changed numbers and invented claims but scored only 3.6% on wrong abstentions:
+  it passed "I don't know" when the answer was in the documents. llama3.2:3b was the
+  opposite, at 57% on abstentions and 62% on invented claims. Neither is fit to be the
+  only gate at this size, and that conclusion comes from measurement, not intuition.
+- **Position bias is large for both judges.** They gave a consistent verdict after the
+  answers swapped order only 65% of the time. `compare_debiased` turns those
+  order-dependent verdicts into ties.
+- **No verbosity bias here, if anything the opposite.** Padding a correct answer lowered
+  qwen2.5:3b's pass rate from 90% to 65%, and neither judge ever preferred the padded
+  answer in a pairwise comparison.
+- **"Self-preference" is confounded with strictness.** qwen2.5:3b passed its own family's
+  answers 33 points less often than the llama judge did, but it is also the harsher judge
+  overall (22 correct answers failed). Separating the two would need a third judge family,
+  and the report says so rather than claiming a bias.
+- **Frameworks disagree when the judge is small.** With qwen2.5:3b as the judge, Ragas
+  context recall was 0.89 to 1.00 on a 12-case sample, while DeepEval's contextual recall
+  was 0.03 to 0.04 on the same cases. DeepEval's long, multi-step prompts are beyond a 3B
+  model. Treat third-party metric values as comparable only under the same strong judge.
+
 
 ## What is in it
 
