@@ -80,7 +80,8 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked
       - name: Pull judge
-        run: curl -sf http://localhost:11434/api/pull -d '{"model": "${{ matrix.judge }}", "stream": false}'
+        run: |
+          curl -sf http://localhost:11434/api/pull -d '{"model": "${{ matrix.judge }}", "stream": false}'
       - name: Calibration against perturbation labels
         run: |
           mkdir -p out
